@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn War Helper
 // @namespace    https://github.com/everwood1220
-// @version      0.2.74
+// @version      0.2.75
 // @description  Ranked war page: adds stats + group from your target sheet and live hospital timers to the enemy list. Optional FF Scouter fair fight estimates.
 // @author       Everwood [62912]
 // @license      MIT
@@ -26,7 +26,7 @@
 // ==/UserScript==
 
 (function(){
-const TWH_VERSION = '0.2.74'; // fallback if GM_info is unavailable
+const TWH_VERSION = '0.2.75'; // fallback if GM_info is unavailable
 const twhVer = () => { try { return (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || TWH_VERSION; } catch(e){ return TWH_VERSION; } };
 'use strict';
 const API = 'https://api.torn.com/v2';
@@ -365,12 +365,12 @@ body:not(.twh-side) [data-twh-row="enemy"]{grid-template-columns:minmax(0,3fr) 5
 body:not(.twh-side) [data-twh-row="enemy"] > [data-twh-cell="reason"]{grid-column:6 !important}
 body:not(.twh-side) [data-twh-row="enemy"] > [data-twh-cell="score"]{grid-column:7 !important}
 body:not(.twh-side) [data-twh-row="enemy"] > [data-twh-cell="status"]{grid-column:8 !important}
-body:not(.twh-side) [data-twh-row="enemy"]{grid-template-columns:minmax(0,3fr) 52px 64px 40px 70px 130px 60px calc(var(--twh-stw,80px) + 24px) 58px 74px !important}
+body:not(.twh-side) [data-twh-row="enemy"]{grid-template-columns:minmax(0,3fr) 52px 64px 40px 70px 130px 60px calc(var(--twh-stw,80px) + 24px) var(--twh-lw,58px) 74px !important}
 body:not(.twh-side) [data-twh-row="enemy"] > [data-twh-cell="last"]{grid-column:9 !important}
 body:not(.twh-side) [data-twh-row="enemy"] > [data-twh-cell="attack"]{grid-column:10 !important}
 body.twh-side [data-twh-row] > [data-twh-cell="last"]{display:none !important}
 /* 0.2.27: wide mode - Last moved to column 2. 0.2.70: Last now sits between Status and Attack */
-body:not(.twh-side) [data-twh-row="enemy"]{grid-template-columns:minmax(0,3fr) 52px 64px 40px 70px 130px 60px calc(var(--twh-stw,80px) + 24px) 58px 74px !important}
+body:not(.twh-side) [data-twh-row="enemy"]{grid-template-columns:minmax(0,3fr) 52px 64px 40px 70px 130px 60px calc(var(--twh-stw,80px) + 24px) var(--twh-lw,58px) 74px !important}
 body:not(.twh-side) [data-twh-row="enemy"] > [data-twh-cell="level"]{grid-column:2 !important}
 body:not(.twh-side) [data-twh-row="enemy"] > [data-twh-cell="stats"]{grid-column:3 !important}
 body:not(.twh-side) [data-twh-row="enemy"] > [data-twh-cell="grp"]{grid-column:4 !important}
@@ -384,8 +384,11 @@ body:not(.twh-side) [data-twh-row="enemy"] > [data-twh-cell="attack"]{grid-colum
 body.twh-side.twh-normal [data-twh-row="enemy"]{grid-template-columns:minmax(0,1fr) 40px 0 0 60px 44px var(--twh-stw,72px) 56px !important}
 body.twh-side.twh-normal [data-twh-row="enemy"] > :is([data-twh-cell="stats"],[data-twh-cell="grp"]){visibility:hidden !important;padding:0 !important}
 .twh-c-last{flex-direction:row !important;align-items:center !important}
-/* 0.2.72: Last action as a filled pill (like the FF badge) so it reads on dark and light themes. 0.2.73: normal weight text */
-.twh-la{display:inline-block;min-width:2.6em;padding:1px 5px;border-radius:3px;text-align:center;font-weight:normal !important;font-variant-numeric:tabular-nums;line-height:1.2 !important;white-space:nowrap;text-shadow:none !important}.twh-la.red{background:#b3261e !important;color:#fff !important}.twh-la.yellow{background:#f0b429 !important;color:#1d1400 !important}.twh-la.green{background:#2e9e44 !important;color:#fff !important}.twh-la.none{background:transparent !important;color:#8a929b !important;font-weight:normal !important}
+/* 0.2.72: Last action as a filled pill. 0.2.73: normal weight. 0.2.75: colors follow Torn (green=online, yellow=idle/recent, grey=15+ min offline) */
+.twh-la{display:inline-block;min-width:2.6em;padding:1px 5px;border-radius:3px;text-align:center;font-weight:normal !important;font-variant-numeric:tabular-nums;line-height:1.2 !important;white-space:nowrap;text-shadow:none !important}.twh-la.green{background:#2e9e44 !important;color:#fff !important}.twh-la.yellow{background:#f0b429 !important;color:#1d1400 !important}.twh-la.grey{background:#5c6570 !important;color:#fff !important}.twh-la.none{background:transparent !important;color:#8a929b !important;font-weight:normal !important}
+/* 0.2.75: blue OK tag (termed wars only) for players inactive 15+ min */
+.twh-ok{display:inline-block;margin-left:3px;padding:1px 4px;border-radius:3px;background:#1e6bb8 !important;color:#fff !important;font-weight:normal !important;font-variant-numeric:tabular-nums;line-height:1.2 !important;white-space:nowrap;letter-spacing:.2px;text-shadow:none !important}
+body.twh-termok:not(.twh-side) [data-twh-row="enemy"]{--twh-lw:86px}
 body.twh-side [data-twh-row] > [data-twh-cell="reason"]{display:none !important}
 .twh-c-reason{flex-direction:row !important;align-items:center !important}
 .twh-rs{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;max-width:100%;overflow:hidden;white-space:normal;line-height:1.15;font-size:.82em;word-break:break-word}
@@ -424,7 +427,7 @@ body:not(.twh-side) [data-twh-row] > [data-twh-cell="reason"] .twh-rs{text-align
 #twh-panel .twh-note{color:#9aa6b2;font-size:11px;margin:6px 0 0} #twh-panel .twh-st{margin:8px 0 0;font-size:12px}
 #twh-panel label.twh-row{display:flex;align-items:center;gap:6px;margin:4px 0} #twh-panel label.twh-row input{width:auto;margin:0}
 /* 0.2.69: FF Scouter - wider Stats column holds "stats + FF"; normal (50/50) mode shows the FF badge only */
-body.twh-ffs:not(.twh-side) [data-twh-row="enemy"]{grid-template-columns:minmax(0,3fr) 52px 100px 40px 70px 130px 60px calc(var(--twh-stw,80px) + 24px) 58px 74px !important}
+body.twh-ffs:not(.twh-side) [data-twh-row="enemy"]{grid-template-columns:minmax(0,3fr) 52px 100px 40px 70px 130px 60px calc(var(--twh-stw,80px) + 24px) var(--twh-lw,58px) 74px !important}
 body.twh-ffs.twh-side [data-twh-row="enemy"]{grid-template-columns:minmax(0,1fr) 40px 86px 32px 60px 44px var(--twh-stw,72px) 56px !important}
 body.twh-ffs.twh-side.twh-normal [data-twh-row="enemy"]{grid-template-columns:minmax(0,1fr) 40px 40px 0 60px 44px var(--twh-stw,72px) 56px !important}
 body.twh-ffs.twh-side.twh-normal [data-twh-row="enemy"] > [data-twh-cell="stats"]{visibility:visible !important;padding:0 1px !important}
@@ -937,13 +940,15 @@ function paint(){
     if(rc){ const rs = reasonFor(id, s), k = rs.text + '|' + rs.full;
       if(rc.dataset.h !== k){ rc.dataset.h = k; rc.innerHTML = ''; const sp = document.createElement('span'); sp.className = 'twh-rs' + (rs.text ? '' : ' none'); sp.textContent = rs.text || '\u2014'; if(rs.full) sp.title = rs.full; rc.append(sp); } }
     const lc2 = row.querySelector('.twh-c-last');
-    if(lc2){ const l = lastFor(id, s), k = l ? l.ts + '|' + l.st : '';
+    if(lc2){ const l = lastFor(id, s), okHit = laSafeHit(l), k = (l ? l.ts + '|' + l.st : '') + '|' + (okHit ? 'ok' : '');
       if(lc2.dataset.h !== k){ lc2.dataset.h = k; lc2.innerHTML = ''; const sp = document.createElement('span');
-        sp.className = 'twh-la ' + laAgeCls(l); sp.textContent = l ? compactAgo(l.ts) : '\u2014';
-        if(l) sp.title = (l.st ? l.st + ' - ' : '') + (l.rel || compactAgo(l.ts) + ' ago'); lc2.append(sp); } }
+        sp.className = 'twh-la ' + laAgeCls(l); sp.textContent = l && l.ts ? compactAgo(l.ts) : '\u2014';
+        if(l) sp.title = (l.st ? l.st + ' - ' : '') + (l.rel || (l.ts ? compactAgo(l.ts) + ' ago' : '')); lc2.append(sp);
+        if(okHit){ const ok = document.createElement('span'); ok.className = 'twh-ok'; ok.textContent = 'OK'; ok.title = 'Inactive for 15+ min \u2014 safe to hit in a termed war'; lc2.append(ok); } } }
   });
   document.body.classList.toggle('twh-side', !isWide);
   document.body.classList.toggle('twh-ffs', ffsOn());
+  document.body.classList.toggle('twh-termok', !!termOutcome());   // 0.2.75: room for the OK tag
   document.body.classList.toggle('twh-normal', !isWide && !narrowOn());
   markOurs(blocks);
   if(!isWide) try{ trySplit(blocks); }catch(e){ console.error('[TWH] split failed', e); }
@@ -964,8 +969,22 @@ function paint(){
 const SORTABLE = ['name', 'level', 'stats', 'grp', 'hosp', 'reason', 'score', 'status', 'last'];
 // 0.2.19: last action, cached per XID
 const lastCache = {};
-function laAgeCls(l){ if(!l) return 'none'; if(String(l.st).toLowerCase()==='online') return 'red'; if(!l.ts) return 'none'; const m=(Date.now()/1000 - l.ts)/60; return m < 10 ? 'red' : (m < 15 ? 'yellow' : 'green'); }
-function lastFor(id, s){ if(s && s.la && s.la.ts) lastCache[id] = s.la; return lastCache[id] || null; }
+function laMins(l){ return l && l.ts ? (Date.now() / 1000 - l.ts) / 60 : null; }
+// 0.2.75: follow Torn — green Online, yellow Idle or offline < 15 min, grey offline 15+ min
+function laAgeCls(l){
+  if(!l) return 'none';
+  const st = String(l.st || '').toLowerCase();
+  if(st === 'online') return 'green';
+  if(st === 'idle') return 'yellow';
+  const m = laMins(l); if(m == null) return 'none';
+  return m < 15 ? 'yellow' : 'grey';
+}
+function laSafeHit(l){   // termed wars only: last action 15+ min ago and not currently Online
+  if(!l || !termOutcome()) return false;
+  if(String(l.st || '').toLowerCase() === 'online') return false;
+  const m = laMins(l); return m != null && m >= 15;
+}
+function lastFor(id, s){ if(s && s.la && (s.la.ts || s.la.st)) lastCache[id] = s.la; return lastCache[id] || null; }
 function compactAgo(ts){ const d = Math.max(0, Math.floor(Date.now() / 1000) - ts);
   return d < 60 ? 'now' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd'; }
 // 0.2.16: hospital reason, cached per XID so it survives re-renders. 0.2.17: full text as Torn returns it.
@@ -1352,6 +1371,7 @@ function ui(){
     '<div class="twh-sec">Custom sounds</div><div class="twh-arow" style="margin-left:0"><span>Add your own sound</span><input type="file" id="twh-sndfile" accept="audio/*" style="max-width:170px;margin:0 0 0 6px;padding:2px"></div><div id="twh-sndlist"></div><div id="twh-sndmsg" style="font-size:12px;color:#9be7a9"></div>' +
     '<div class="twh-sec">Termed War <span class="twh-secsub">(blank max = off)</span></div><label class="twh-row twh-cap">Term outcome <select id="twh-term" style="flex:0 0 110px;width:110px;margin:0;padding:3px"><option value="">Not set</option><option value="win">Termed win</option><option value="loss">Termed loss</option></select></label><label class="twh-row twh-cap">Enemy team max <input id="twh-emax" name="twh-emax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label><label class="twh-row twh-cap">Our team max <input id="twh-omax" name="twh-omax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label><label class="twh-row twh-cap">Our player max <input id="twh-pmax" name="twh-pmax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label>' +
     '<div class="twh-sec">FAQ</div><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What API key do I need?</summary><div style="padding:2px 0 4px 12px;opacity:.9">A Limited Access key from Torn (Settings &gt; API Keys). Paste it at the top and hit Save.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why no sound?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Click the page once after it loads (browsers block sound until you do). Check the alert toggles and volume here, and use ▶ Test.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why no sounds when I switch tabs?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Torn\'s rules don\'t allow alerts from a page you\'re not viewing, so alerts only play while the Torn tab is in front. Missed alerts are not replayed when you come back.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Horn 1 vs Horn 2?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Horn 1 plays when a PUSH call comes in. Horn 2 plays when the push timer hits zero.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">How are faction calls detected?</summary><div style="padding:2px 0 4px 12px;opacity:.9">From your Torn message subjects (STAY IN HOSP / PUSH), checked every few seconds with your API key. Optionally also from new chat lines on the war page.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Max points / pink / red numbers?</summary><div style="padding:2px 0 4px 12px;opacity:.9">For termed wars, set the max points. Scores turn pink when near max and bold red at max.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Wide vs side-by-side?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Those checkboxes switch the layout: Wide shows one big table with more columns; side-by-side keeps the two factions next to each other.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Delete stored data &amp; reset?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Wipes everything this script saved, including your API key. Re-enter your key afterwards.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Where is my API key stored?</summary><div style="padding:2px 0 4px 12px;opacity:.9">In your browser only (Tampermonkey storage). It is sent only to api.torn.com, and to ffscouter.com only if you turn on FF Scouter. Your sheet link, if you set one, is fetched from Google. Nothing is uploaded with the script.</div></details>' +
+    '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What do the Last colors mean?</summary><div style="padding:2px 0 4px 12px;opacity:.9">The Last badge follows Torn\'s colors. Green = Online. Yellow = Idle, or Offline with a last action under 15 minutes. Grey = Offline for 15 minutes or more. If you set Termed win or Termed loss, a blue OK tag also appears next to anyone whose last action was 15+ minutes ago \u2014 they are safe to hit in a termed war. The OK tag is hidden when Term outcome is Not set.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Termed win / termed loss badge?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Under Termed War, pick Termed win or Termed loss and a green TERMED WIN or red TERMED LOSS badge shows on the war page, between the two faction scores. Pick Not set to hide it. It is only a reminder for your faction; it does not change any numbers.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">How do I turn on FF Scouter?</summary><div style="padding:2px 0 4px 12px;opacity:.9">1) Register your Torn API key on <a href="https://ffscouter.com/" target="_blank" rel="noopener">ffscouter.com</a> once (or tick the Data Policy box under FF Scouter and press Register key). 2) Tick \u201cShow FF Scouter fair fight\u201d. 3) Press Check key: it should say \u201cKey registered\u201d. No FF Scouter userscript is needed. New sign-ups can take about 5 minutes before estimates show.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What do the FF numbers and colors mean?</summary><div style="padding:2px 0 4px 12px;opacity:.9">FF is FF Scouter\'s fair fight estimate for you against that player. Green (under 2) = much weaker than you, yellow (2 to 4) = a good fight, red (4+) = likely much stronger than you. Hover for estimated stats, source, build and how old the estimate is. Faded = older than 14 days. A ~ in front of stats means FF Scouter\'s estimate (your sheet has none for that player). Your sheet\'s stats always come first.</div></details>' +
@@ -1422,7 +1442,7 @@ function ui(){
     r.readAsDataURL(f);
   };
   fillSnd();
-  { const ts = p.querySelector('#twh-term'); ts.value = termOutcome(); ts.onchange = () => { set('termOutcome', ts.value); try{ applyCaps(); }catch(e){} }; }   // 0.2.71
+  { const ts = p.querySelector('#twh-term'); ts.value = termOutcome(); ts.onchange = () => { set('termOutcome', ts.value); try{ applyCaps(); }catch(e){} try{ paint(); }catch(e){} }; }   // 0.2.71 / 0.2.75: paint so OK tags update
   migrateTeamMax(); ['emax:enemyTeamMax', 'omax:ourTeamMax', 'pmax:playerMax'].forEach(x => { const [id, k] = x.split(':'), i = p.querySelector('#twh-' + id);
     i.value = capNum(k) || ''; i.oninput = () => { const n = parseFloat(i.value); set(k, n > 0 ? n : 0); applyCaps(); }; });
   p.querySelector('#twh-beep').onchange = e => { set('beep', e.target.checked); if(e.target.checked) playBeep(); };
