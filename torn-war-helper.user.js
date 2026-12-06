@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn War Helper
 // @namespace    https://github.com/everwood1220
-// @version      0.2.73
+// @version      0.2.74
 // @description  Ranked war page: adds stats + group from your target sheet and live hospital timers to the enemy list. Optional FF Scouter fair fight estimates.
 // @author       Everwood [62912]
 // @license      MIT
@@ -26,7 +26,7 @@
 // ==/UserScript==
 
 (function(){
-const TWH_VERSION = '0.2.73'; // fallback if GM_info is unavailable
+const TWH_VERSION = '0.2.74'; // fallback if GM_info is unavailable
 const twhVer = () => { try { return (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || TWH_VERSION; } catch(e){ return TWH_VERSION; } };
 'use strict';
 const API = 'https://api.torn.com/v2';
@@ -998,14 +998,14 @@ function sortVal(row, key){
   if(key === 'stats'){ const v = p.stats != null && p.stats !== '' ? parseStatNumber(String(p.stats)) || +p.stats || null : null;
     if(v != null || !ffsOn()) return v; const f = ffsCache[id]; return f ? (f.bs != null ? f.bs : f.ff != null ? f.ff : null) : null; }   // 0.2.69: FF Scouter estimate fills in
   if(key === 'grp') return p.group ? +String(p.group).replace(/\D/g, '') || null : null;
-  if(key === 'hosp') return m.state === 'Hospital' && m.until ? Math.max(0, m.until - now()) : 0;
+  if(key === 'hosp') return m.state === 'Hospital' && m.until > now() ? Math.max(0, m.until - now()) : null;   // 0.2.74: not in hospital sorts last; first click is shortest remaining time first
   if(key === 'last'){ const l = lastFor(id, m); return l ? l.ts : null; }
   if(key === 'reason'){ const r = reasonFor(id, m).text; return r ? r.toLowerCase() : null; }
   if(key === 'score'){ const c = row.querySelector('[data-twh-cell="score"]'); return c ? parseFloat(T(c).replace(/,/g, '')) || 0 : 0; }
   if(key === 'status'){ const c = row.querySelector('[data-twh-cell="status"]'); return STATUS_RANK(m.state || (c ? T(c) : '')); }
   return 0;
 }
-// first click: name A-Z, numbers high first, group 1 first, hosp shortest first, status Okay first
+// first click: name A-Z, numbers high first, group 1 first, hosp shortest remaining first (not in hospital last), status Okay first
 const NATURAL = {last: -1, reason: 1, name: 1, level: -1, stats: -1, grp: 1, hosp: 1, score: -1, status: 1};
 function applySort(force){
   const rows = [...document.querySelectorAll('[data-twh-row="enemy"]')].filter(r => r.dataset.twhId);

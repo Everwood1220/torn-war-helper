@@ -10,7 +10,7 @@ Made by **Everwood [62912]** of **Aqua**.
 - Live **hospital countdown** on enemies in hospital, then a count-up after they leave
 - Optional short **beep** when an enemy you saw in hospital comes out (only while the Torn tab is in front)
 - **Wide** or **side-by-side** layout, with extra columns in wide mode (Reason, and Last action between Status and Attack)
-- Click a column header to **sort** the enemy list (the order stays put until you click again)
+- Click a column header to **sort** the enemy list (the order stays put until you click again). First click on Hosp puts the shortest remaining hospital time at the top; players not in hospital go to the bottom
 - **Last action** badges: red (online or up to 10 min), yellow (10-15 min), green (over 15 min)
 - **Termed War:** enemy team max, our team max, and a per-player max for your side. Scores turn pink near the cap and bold red at the cap. You can also mark the war as a **termed win** or **termed loss**, and a green TERMED WIN or red TERMED LOSS badge shows between the two faction scores
 - **Faction calls:** STAY IN HOSP and PUSH banners (from your Torn message subjects, and optionally new chat lines on the war page)
