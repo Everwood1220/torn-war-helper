@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn War Helper
 // @namespace    https://github.com/everwood1220
-// @version      0.2.76
+// @version      0.2.77
 // @description  Ranked war page: adds stats + group from your target sheet and live hospital and travel timers to the enemy list. Optional FF Scouter fair fight estimates.
 // @author       Everwood [62912]
 // @license      MIT
@@ -26,7 +26,7 @@
 // ==/UserScript==
 
 (function(){
-const TWH_VERSION = '0.2.76'; // fallback if GM_info is unavailable
+const TWH_VERSION = '0.2.77'; // fallback if GM_info is unavailable
 const twhVer = () => { try { return (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || TWH_VERSION; } catch(e){ return TWH_VERSION; } };
 'use strict';
 const API = 'https://api.torn.com/v2';
@@ -1025,7 +1025,12 @@ const hospSeen = {}, outSince = {};
 // 0.2.20: War Helper sorting always on (works alongside the TornTools filter); old sortMode setting removed
 // 0.2.21: "Only show Okay / Hospital" option removed; old hospOnly setting cleared
 try { if(typeof GM_deleteValue === 'function') { GM_deleteValue('sortMode'); GM_deleteValue('hospOnly'); } } catch(e){}
-const STATUS_RANK = st => /^okay/i.test(st) ? 0 : /^hosp/i.test(st) ? 1 : /^(travel|abroad|return)/i.test(st) ? 2 : 3;
+// 0.2.77: Status uses the same groups as Reason (hospital, then no timer, then travel / abroad)
+function statusGroupVal(m){
+  if(m.state === 'Hospital') return (m.until > now() ? Math.max(0, m.until - now()) : 0);
+  if(isTravelGroup(m)) return 2e7 + (isInFlight(m) ? Math.max(0, m.until - now()) : 1e7);
+  return 1e7;   // Okay, Jail, Federal, Fallen, etc. — no travel/hospital timer, middle group
+}
 function sortVal(row, key){
   const id = +row.dataset.twhId, m = state.members[id] || {}, p = ((sheet && sheet.players) || {})[id] || {};
   if(key === 'name') return (m.name || T(row)).toLowerCase();
@@ -1038,15 +1043,11 @@ function sortVal(row, key){
     if(isInFlight(m)) return 1e7 + Math.max(0, m.until - now());
     return null; }
   if(key === 'last'){ const l = lastFor(id, m); return l ? l.ts : null; }
-  if(key === 'reason'){   // 0.2.76: groups — hospital (shortest time first), then 0:00 / no timer, then travel / abroad
-    if(m.state === 'Hospital') return (m.until > now() ? Math.max(0, m.until - now()) : 0);
-    if(isTravelGroup(m)) return 2e7 + (isInFlight(m) ? Math.max(0, m.until - now()) : 1e7);
-    return 1e7; }
+  if(key === 'reason' || key === 'status') return statusGroupVal(m);   // 0.2.76/0.2.77
   if(key === 'score'){ const c = row.querySelector('[data-twh-cell="score"]'); return c ? parseFloat(T(c).replace(/,/g, '')) || 0 : 0; }
-  if(key === 'status'){ const c = row.querySelector('[data-twh-cell="status"]'); return STATUS_RANK(m.state || (c ? T(c) : '')); }
   return 0;
 }
-// first click: name A-Z, numbers high first, group 1 first, Timer shortest hospital then travel (no timer last), Reason hospital then okay then travel, status Okay first
+// first click: name A-Z, numbers high first, group 1 first, Timer shortest hospital then travel (no timer last), Reason and Status: hospital then okay then travel
 const NATURAL = {last: -1, reason: 1, name: 1, level: -1, stats: -1, grp: 1, hosp: 1, score: -1, status: 1};
 function applySort(force){
   const rows = [...document.querySelectorAll('[data-twh-row="enemy"]')].filter(r => r.dataset.twhId);
@@ -1401,7 +1402,7 @@ function ui(){
     '<div class="twh-sec">Custom sounds</div><div class="twh-arow" style="margin-left:0"><span>Add your own sound</span><input type="file" id="twh-sndfile" accept="audio/*" style="max-width:170px;margin:0 0 0 6px;padding:2px"></div><div id="twh-sndlist"></div><div id="twh-sndmsg" style="font-size:12px;color:#9be7a9"></div>' +
     '<div class="twh-sec">Termed War <span class="twh-secsub">(blank max = off)</span></div><label class="twh-row twh-cap">Term outcome <select id="twh-term" style="flex:0 0 110px;width:110px;margin:0;padding:3px"><option value="">Not set</option><option value="win">Termed win</option><option value="loss">Termed loss</option></select></label><label class="twh-row twh-cap">Enemy team max <input id="twh-emax" name="twh-emax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label><label class="twh-row twh-cap">Our team max <input id="twh-omax" name="twh-omax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label><label class="twh-row twh-cap">Our player max <input id="twh-pmax" name="twh-pmax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label>' +
     '<div class="twh-sec">FAQ</div><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What API key do I need?</summary><div style="padding:2px 0 4px 12px;opacity:.9">A Limited Access key from Torn (Settings &gt; API Keys). Paste it at the top and hit Save.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why no sound?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Click the page once after it loads (browsers block sound until you do). Check the alert toggles and volume here, and use ▶ Test.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why no sounds when I switch tabs?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Torn\'s rules don\'t allow alerts from a page you\'re not viewing, so alerts only play while the Torn tab is in front. Missed alerts are not replayed when you come back.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Horn 1 vs Horn 2?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Horn 1 plays when a PUSH call comes in. Horn 2 plays when the push timer hits zero.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">How are faction calls detected?</summary><div style="padding:2px 0 4px 12px;opacity:.9">From your Torn message subjects (STAY IN HOSP / PUSH), checked every few seconds with your API key. Optionally also from new chat lines on the war page.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Max points / pink / red numbers?</summary><div style="padding:2px 0 4px 12px;opacity:.9">For termed wars, set the max points. Scores turn pink when near max and bold red at max.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Wide vs side-by-side?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Those checkboxes switch the layout: Wide shows one big table with more columns; side-by-side keeps the two factions next to each other.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Delete stored data &amp; reset?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Wipes everything this script saved, including your API key. Re-enter your key afterwards.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Where is my API key stored?</summary><div style="padding:2px 0 4px 12px;opacity:.9">In your browser only (Tampermonkey storage). It is sent only to api.torn.com, and to ffscouter.com only if you turn on FF Scouter. Your sheet link, if you set one, is fetched from Google. Nothing is uploaded with the script.</div></details>' +
-    '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What does the Timer column show?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Timer is the old Hosp column. Enemies in hospital get a red countdown, then a green count-up after they leave (that is what the hospital-exit beep uses). Enemies traveling get a blue countdown with a plane icon, using the arrival time Torn\'s API returns (status.until) \u2014 not an estimate, so business class / airstrip / WLT are already included. Hover the timer for the status text (e.g. Traveling to Mexico). Abroad (already there) shows 0:00; the destination is in Reason (wide layout) or the timer tooltip. First click on Timer sorts shortest hospital time first, then travel times, then anyone with no timer. First click on Reason puts hospital on top, then 0:00, then traveling / abroad; a second click reverses those groups.</div></details>' +
+    '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What does the Timer column show?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Timer is the old Hosp column. Enemies in hospital get a red countdown, then a green count-up after they leave (that is what the hospital-exit beep uses). Enemies traveling get a blue countdown with a plane icon, using the arrival time Torn\'s API returns (status.until) \u2014 not an estimate, so business class / airstrip / WLT are already included. Hover the timer for the status text (e.g. Traveling to Mexico). Abroad (already there) shows 0:00; the destination is in Reason (wide layout) or the timer tooltip. First click on Timer sorts shortest hospital time first, then travel times, then anyone with no timer. First click on Reason or Status puts hospital on top, then 0:00, then traveling / abroad; a second click reverses those groups. Jail, federal and other non-travel states sit with the 0:00 group.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What do the Last colors mean?</summary><div style="padding:2px 0 4px 12px;opacity:.9">The Last badge follows Torn\'s colors. Green = Online. Yellow = Idle, or Offline with a last action under 15 minutes. Grey = Offline for 15 minutes or more. If you set Termed win or Termed loss, a blue OK tag also appears next to anyone whose last action was 15+ minutes ago \u2014 they are safe to hit in a termed war. The OK tag is hidden when Term outcome is Not set.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Termed win / termed loss badge?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Under Termed War, pick Termed win or Termed loss and a green TERMED WIN or red TERMED LOSS badge shows on the war page, between the two faction scores. Pick Not set to hide it. It is only a reminder for your faction; it does not change any numbers.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">How do I turn on FF Scouter?</summary><div style="padding:2px 0 4px 12px;opacity:.9">1) Register your Torn API key on <a href="https://ffscouter.com/" target="_blank" rel="noopener">ffscouter.com</a> once (or tick the Data Policy box under FF Scouter and press Register key). 2) Tick \u201cShow FF Scouter fair fight\u201d. 3) Press Check key: it should say \u201cKey registered\u201d. No FF Scouter userscript is needed. New sign-ups can take about 5 minutes before estimates show.</div></details>' +
