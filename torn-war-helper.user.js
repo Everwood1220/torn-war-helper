@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Torn War Helper
 // @namespace    https://github.com/everwood1220
-// @version      0.2.75
-// @description  Ranked war page: adds stats + group from your target sheet and live hospital timers to the enemy list. Optional FF Scouter fair fight estimates.
+// @version      0.2.76
+// @description  Ranked war page: adds stats + group from your target sheet and live hospital and travel timers to the enemy list. Optional FF Scouter fair fight estimates.
 // @author       Everwood [62912]
 // @license      MIT
 // @homepageURL  https://github.com/everwood1220/torn-war-helper
@@ -26,7 +26,7 @@
 // ==/UserScript==
 
 (function(){
-const TWH_VERSION = '0.2.75'; // fallback if GM_info is unavailable
+const TWH_VERSION = '0.2.76'; // fallback if GM_info is unavailable
 const twhVer = () => { try { return (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || TWH_VERSION; } catch(e){ return TWH_VERSION; } };
 'use strict';
 const API = 'https://api.torn.com/v2';
@@ -329,7 +329,7 @@ const CSS = `
 .twh-tag span.twh-g{display:inline-block !important;min-width:14px !important;text-align:center !important;font:700 10.5px/13px Arial,sans-serif !important;padding:1px 3px !important;border-radius:3px !important;opacity:1 !important;filter:none !important;text-shadow:none !important;background:#24527a !important;color:#fff !important} .twh-tag span.twh-g.g1{background:#2e9e44 !important;color:#fff !important} .twh-tag span.twh-g.g2{background:#f0b429 !important;color:#000 !important} .twh-tag span.twh-g.g3{background:#8b5cf6 !important;color:#fff !important}
 .twh-tag{opacity:1 !important;filter:none !important}
 .twh-cd{display:inline-block;margin:1px 0 0;font:700 10px/12px Arial,sans-serif;font-variant-numeric:tabular-nums;padding:0 3px;border-radius:3px;white-space:nowrap}
-.twh-cd.down{color:#8b1a1a;background:#f8d7da;border:1px solid #f1aeb5} .twh-cd.red{color:#fff;background:#b3261e} .twh-cd.amber{color:#1d1400;background:#f0b429} .twh-cd.green{color:#06210f;background:#3ecf73} .twh-cd.up{color:#0f5132;background:#d1e7dd;border:1px solid #a3cfbb} .twh-cd.zero{color:#8a929b;background:transparent;font-weight:400}
+.twh-cd.down{color:#8b1a1a;background:#f8d7da;border:1px solid #f1aeb5} .twh-cd.red{color:#fff;background:#b3261e} .twh-cd.amber{color:#1d1400;background:#f0b429} .twh-cd.green{color:#06210f;background:#3ecf73} .twh-cd.up{color:#0f5132;background:#d1e7dd;border:1px solid #a3cfbb} .twh-cd.zero{color:#8a929b;background:transparent;font-weight:400} .twh-cd.travel{color:#fff;background:#1e6bb8;border:1px solid #7eb8e0}
 .twh-top{display:flex;align-items:center;min-height:13px;white-space:nowrap}
 /* wide layout: stack the two faction blocks, enemy first, both full width */
 [data-twh-wrap]{display:flex !important;flex-direction:column !important;flex-wrap:nowrap !important;align-items:stretch !important}
@@ -611,6 +611,7 @@ const beepOn = () => get('beep', true);
 let twhAudio = null, lastBeep = 0;
 function playBeep(){
   if(!alertsAllowed()) return;
+  try{ window.twhBeepCount = (window.twhBeepCount || 0) + 1; }catch(e){}
   const t0 = Date.now(); if(t0 - lastBeep < 400) return; lastBeep = t0;   // several leaving at once = one beep
   try{
     twhAudio = twhAudio || new (window.AudioContext || window.webkitAudioContext)();
@@ -744,10 +745,11 @@ function ensureCells(box, lvl, header){
       c = document.createElement(lvl.tagName === 'TD' || lvl.tagName === 'TH' ? lvl.tagName : 'div');
       c.className = lvl.className + ' twh-col twh-c-' + kind + (header ? ' twh-colh' : '');
       c.dataset.twhCell = kind;
-      if(header){ c.textContent = {stats: 'Stats', grp: 'Grp', hosp: 'Hosp', reason: 'Reason', last: 'Last'}[kind]; c.title = 'Torn War Helper'; }
+      if(header){ c.textContent = {stats: 'Stats', grp: 'Grp', hosp: 'Timer', reason: 'Reason', last: 'Last'}[kind]; c.title = kind === 'hosp' ? 'Hospital and travel countdown (Torn War Helper)' : 'Torn War Helper'; }
       else if(kind === 'hosp'){ const cd = document.createElement('span'); cd.className = 'twh-cd zero'; cd.textContent = '0:00'; c.append(cd); }
     }
     if(after.nextElementSibling !== c) after.insertAdjacentElement('afterend', c);
+    if(header && kind === 'hosp' && c.textContent !== 'Timer'){ c.textContent = 'Timer'; c.title = 'Hospital and travel countdown (Torn War Helper)'; }
     out[kind] = c; after = c;
   }
   return out;
@@ -921,19 +923,22 @@ function paint(){
     const gh = p && p.group ? '<span class="twh-g ' + p.group.toLowerCase() + '" title="Group ' + p.group.slice(1) + ' (from your target sheet)">' + p.group.slice(1) + '</span>' : '';
     // 0.2.11: both modes use the shared row grid (own Hosp column); containers are only restyled in wide mode
     placeWide(row, a, sh, gh, mem[id].level); if(!blocks) blocks = markBlocks(row);
-    // hospital timer on every enemy row, in the Stats cell under the badge (0:00 when not in hospital)
+    // 0.2.76: Timer column — hospital countdown (and post-exit count-up) or travel arrival from Torn's status.until
     const s = mem[id];
     row.querySelectorAll('.twh-cd').forEach(x => { if(!x.closest('.twh-col')) x.remove(); });   // pre-0.1.6 timer by Status
     const cd = row.querySelector('.twh-col .twh-cd');
     if(cd){
       const inH = s.state === 'Hospital' && s.until > now();
+      const inT = isInFlight(s);   // Traveling with a future arrival time from the API
       if(inH){ hospSeen[id] = +s.until; delete outSince[id]; }
-      else if(hospSeen[id] && !outSince[id]){ outSince[id] = Math.min(now(), hospSeen[id] || now()); if(beepOn() && !hospBeepCatchup) playBeep(); }
-      const u = inH ? String(s.until) : '0';
+      else if(hospSeen[id] && !outSince[id]){ outSince[id] = Math.min(now(), hospSeen[id] || now()); if(beepOn() && !hospBeepCatchup) playBeep(); }   // hospital leave only; travel never sets hospSeen
+      const u = (inH || inT) ? String(s.until) : '0';
       if(cd.dataset.until !== u) cd.dataset.until = u;
-      const os = !inH && outSince[id] ? String(outSince[id]) : '';
+      const kind = inT ? 'travel' : 'hosp';
+      if(cd.dataset.kind !== kind) cd.dataset.kind = kind;
+      const os = !inH && !inT && outSince[id] ? String(outSince[id]) : '';
       if((cd.dataset.out || '') !== os){ if(os) cd.dataset.out = os; else delete cd.dataset.out; }
-      const ti = inH ? (s.desc || 'Hospital') : os ? 'Out of hospital for ' + fmtLeft(now() - +os) : 'Not in hospital (' + (s.desc || s.state || '?') + ')';
+      const ti = inT ? (s.desc || s.details || 'Traveling') : inH ? (s.desc || 'Hospital') : os ? 'Out of hospital for ' + fmtLeft(now() - +os) : (s.desc || s.state || 'No timer');
       if(cd.title !== ti) cd.title = ti;
     }
     const rc = row.querySelector(':scope > .twh-c-reason, .twh-c-reason');
@@ -996,11 +1001,22 @@ function shortReason(t){
   m = t.match(/\bwith (?:an? )?(.+?)$/i); if(m && /^in hospital/i.test(t)) return m[1];
   return t.replace(/^in hospital for [^,]*?(mins?|hrs?|secs?|days?)\s*/i, '').trim() || t;
 }
+const isInFlight = s => !!(s && /^Traveling$/i.test(s.state) && s.until > now());
+const isTravelGroup = s => !!(s && /^(Traveling|Abroad)$/i.test(s.state));
 function reasonFor(id, s){
-  if(!s || s.state !== 'Hospital'){ delete reasonCache[id]; return {text: '', full: ''}; }
-  const raw = s.details || (s.desc && !/^in hospital for [\w\s]+$/i.test(s.desc) ? s.desc : '');
-  if(raw){ const ft = String(raw).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(); reasonCache[id] = {text: ft, full: ft}; }
-  return reasonCache[id] || {text: '', full: ''};
+  if(!s){ delete reasonCache[id]; return {text: '', full: ''}; }
+  if(s.state === 'Hospital'){
+    const raw = s.details || (s.desc && !/^in hospital for [\w\s]+$/i.test(s.desc) ? s.desc : '');
+    if(raw){ const ft = String(raw).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(); reasonCache[id] = {text: ft, full: ft}; }
+    return reasonCache[id] || {text: '', full: ''};
+  }
+  if(isTravelGroup(s)){   // 0.2.76: "Traveling to Mexico" / "Returning to Torn from ..." / "In Mexico"
+    const raw = s.desc || s.details || s.state || '';
+    const ft = String(raw).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+    reasonCache[id] = {text: ft, full: ft};
+    return reasonCache[id];
+  }
+  delete reasonCache[id]; return {text: '', full: ''};
 }
 let sortSt = get('sort', null);
 // 0.2.23: order frozen between header clicks; hospital-exit tracking for green count-up
@@ -1017,14 +1033,20 @@ function sortVal(row, key){
   if(key === 'stats'){ const v = p.stats != null && p.stats !== '' ? parseStatNumber(String(p.stats)) || +p.stats || null : null;
     if(v != null || !ffsOn()) return v; const f = ffsCache[id]; return f ? (f.bs != null ? f.bs : f.ff != null ? f.ff : null) : null; }   // 0.2.69: FF Scouter estimate fills in
   if(key === 'grp') return p.group ? +String(p.group).replace(/\D/g, '') || null : null;
-  if(key === 'hosp') return m.state === 'Hospital' && m.until > now() ? Math.max(0, m.until - now()) : null;   // 0.2.74: not in hospital sorts last; first click is shortest remaining time first
+  if(key === 'hosp'){   // 0.2.74/0.2.76: shortest hospital first, then in-flight travel by remaining time, then no timer at the bottom
+    if(m.state === 'Hospital' && m.until > now()) return Math.max(0, m.until - now());
+    if(isInFlight(m)) return 1e7 + Math.max(0, m.until - now());
+    return null; }
   if(key === 'last'){ const l = lastFor(id, m); return l ? l.ts : null; }
-  if(key === 'reason'){ const r = reasonFor(id, m).text; return r ? r.toLowerCase() : null; }
+  if(key === 'reason'){   // 0.2.76: groups — hospital (shortest time first), then 0:00 / no timer, then travel / abroad
+    if(m.state === 'Hospital') return (m.until > now() ? Math.max(0, m.until - now()) : 0);
+    if(isTravelGroup(m)) return 2e7 + (isInFlight(m) ? Math.max(0, m.until - now()) : 1e7);
+    return 1e7; }
   if(key === 'score'){ const c = row.querySelector('[data-twh-cell="score"]'); return c ? parseFloat(T(c).replace(/,/g, '')) || 0 : 0; }
   if(key === 'status'){ const c = row.querySelector('[data-twh-cell="status"]'); return STATUS_RANK(m.state || (c ? T(c) : '')); }
   return 0;
 }
-// first click: name A-Z, numbers high first, group 1 first, hosp shortest remaining first (not in hospital last), status Okay first
+// first click: name A-Z, numbers high first, group 1 first, Timer shortest hospital then travel (no timer last), Reason hospital then okay then travel, status Okay first
 const NATURAL = {last: -1, reason: 1, name: 1, level: -1, stats: -1, grp: 1, hosp: 1, score: -1, status: 1};
 function applySort(force){
   const rows = [...document.querySelectorAll('[data-twh-row="enemy"]')].filter(r => r.dataset.twhId);
@@ -1067,7 +1089,15 @@ let layoutMode = null;
 function tick(){
   const t = now();
   document.querySelectorAll('.twh-cd[data-until]').forEach(el => {
-    if(+el.dataset.until > 0 && +el.dataset.until <= t && !el.dataset.out) el.dataset.out = el.dataset.until;   // timer ran out between polls
+    if(el.dataset.kind === 'travel'){   // 0.2.76: travel uses Torn's arrival time; never a hospital count-up or exit beep
+      const left = +el.dataset.until - t;
+      const txt = left > 0 ? '\u2708 ' + fmtLeft(left) : '0:00';
+      if(el.textContent !== txt) el.textContent = txt;
+      const c = left > 0 ? 'travel' : 'zero';
+      if(!el.classList.contains(c) || (left > 0 && !el.classList.contains('travel'))) el.className = 'twh-cd ' + c;
+      return;
+    }
+    if(+el.dataset.until > 0 && +el.dataset.until <= t && !el.dataset.out) el.dataset.out = el.dataset.until;   // hospital timer ran out between polls
     const left = +el.dataset.until - t, out = el.dataset.out ? Math.max(0, t - +el.dataset.out) : -1;
     const txt = left > 0 ? fmtLeft(left) : out >= 0 ? fmtLeft(out) : '0:00';
     if(el.textContent !== txt) el.textContent = txt;
@@ -1371,6 +1401,7 @@ function ui(){
     '<div class="twh-sec">Custom sounds</div><div class="twh-arow" style="margin-left:0"><span>Add your own sound</span><input type="file" id="twh-sndfile" accept="audio/*" style="max-width:170px;margin:0 0 0 6px;padding:2px"></div><div id="twh-sndlist"></div><div id="twh-sndmsg" style="font-size:12px;color:#9be7a9"></div>' +
     '<div class="twh-sec">Termed War <span class="twh-secsub">(blank max = off)</span></div><label class="twh-row twh-cap">Term outcome <select id="twh-term" style="flex:0 0 110px;width:110px;margin:0;padding:3px"><option value="">Not set</option><option value="win">Termed win</option><option value="loss">Termed loss</option></select></label><label class="twh-row twh-cap">Enemy team max <input id="twh-emax" name="twh-emax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label><label class="twh-row twh-cap">Our team max <input id="twh-omax" name="twh-omax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label><label class="twh-row twh-cap">Our player max <input id="twh-pmax" name="twh-pmax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label>' +
     '<div class="twh-sec">FAQ</div><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What API key do I need?</summary><div style="padding:2px 0 4px 12px;opacity:.9">A Limited Access key from Torn (Settings &gt; API Keys). Paste it at the top and hit Save.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why no sound?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Click the page once after it loads (browsers block sound until you do). Check the alert toggles and volume here, and use ▶ Test.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why no sounds when I switch tabs?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Torn\'s rules don\'t allow alerts from a page you\'re not viewing, so alerts only play while the Torn tab is in front. Missed alerts are not replayed when you come back.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Horn 1 vs Horn 2?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Horn 1 plays when a PUSH call comes in. Horn 2 plays when the push timer hits zero.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">How are faction calls detected?</summary><div style="padding:2px 0 4px 12px;opacity:.9">From your Torn message subjects (STAY IN HOSP / PUSH), checked every few seconds with your API key. Optionally also from new chat lines on the war page.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Max points / pink / red numbers?</summary><div style="padding:2px 0 4px 12px;opacity:.9">For termed wars, set the max points. Scores turn pink when near max and bold red at max.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Wide vs side-by-side?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Those checkboxes switch the layout: Wide shows one big table with more columns; side-by-side keeps the two factions next to each other.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Delete stored data &amp; reset?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Wipes everything this script saved, including your API key. Re-enter your key afterwards.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Where is my API key stored?</summary><div style="padding:2px 0 4px 12px;opacity:.9">In your browser only (Tampermonkey storage). It is sent only to api.torn.com, and to ffscouter.com only if you turn on FF Scouter. Your sheet link, if you set one, is fetched from Google. Nothing is uploaded with the script.</div></details>' +
+    '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What does the Timer column show?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Timer is the old Hosp column. Enemies in hospital get a red countdown, then a green count-up after they leave (that is what the hospital-exit beep uses). Enemies traveling get a blue countdown with a plane icon, using the arrival time Torn\'s API returns (status.until) \u2014 not an estimate, so business class / airstrip / WLT are already included. Hover the timer for the status text (e.g. Traveling to Mexico). Abroad (already there) shows 0:00; the destination is in Reason (wide layout) or the timer tooltip. First click on Timer sorts shortest hospital time first, then travel times, then anyone with no timer. First click on Reason puts hospital on top, then 0:00, then traveling / abroad; a second click reverses those groups.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What do the Last colors mean?</summary><div style="padding:2px 0 4px 12px;opacity:.9">The Last badge follows Torn\'s colors. Green = Online. Yellow = Idle, or Offline with a last action under 15 minutes. Grey = Offline for 15 minutes or more. If you set Termed win or Termed loss, a blue OK tag also appears next to anyone whose last action was 15+ minutes ago \u2014 they are safe to hit in a termed war. The OK tag is hidden when Term outcome is Not set.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Termed win / termed loss badge?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Under Termed War, pick Termed win or Termed loss and a green TERMED WIN or red TERMED LOSS badge shows on the war page, between the two faction scores. Pick Not set to hide it. It is only a reminder for your faction; it does not change any numbers.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">How do I turn on FF Scouter?</summary><div style="padding:2px 0 4px 12px;opacity:.9">1) Register your Torn API key on <a href="https://ffscouter.com/" target="_blank" rel="noopener">ffscouter.com</a> once (or tick the Data Policy box under FF Scouter and press Register key). 2) Tick \u201cShow FF Scouter fair fight\u201d. 3) Press Check key: it should say \u201cKey registered\u201d. No FF Scouter userscript is needed. New sign-ups can take about 5 minutes before estimates show.</div></details>' +

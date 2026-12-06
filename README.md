@@ -7,10 +7,10 @@ Made by **Everwood [62912]** of **Aqua**.
 ## What it does
 
 - Shows **stats** and a **group tag** (G1 / G2 / G3) next to each enemy, from your target Google Sheet
-- Live **hospital countdown** on enemies in hospital, then a count-up after they leave
+- Live **Timer** column: hospital countdown (then a count-up after they leave) and a blue travel countdown that uses Torn's arrival time, with the destination in Reason (wide layout) or the timer tooltip
 - Optional short **beep** when an enemy you saw in hospital comes out (only while the Torn tab is in front)
 - **Wide** or **side-by-side** layout, with extra columns in wide mode (Reason, and Last action between Status and Attack)
-- Click a column header to **sort** the enemy list (the order stays put until you click again). First click on Hosp puts the shortest remaining hospital time at the top; players not in hospital go to the bottom
+- Click a column header to **sort** the enemy list (the order stays put until you click again). First click on Timer puts the shortest remaining hospital time at the top, then travel times, then players with no timer. First click on Reason (wide layout) puts hospital on top, then 0:00, then traveling / abroad; a second click reverses those groups
 - **Last action** badges follow Torn's colors: green = Online, yellow = Idle or Offline under 15 minutes, grey = Offline for 15 minutes or more. If you set Termed win or Termed loss, a blue **OK** tag also appears next to players inactive for 15+ minutes (safe to hit in a termed war)
 - **Termed War:** enemy team max, our team max, and a per-player max for your side. Scores turn pink near the cap and bold red at the cap. You can also mark the war as a **termed win** or **termed loss**, and a green TERMED WIN or red TERMED LOSS badge shows between the two faction scores
 - **Faction calls:** STAY IN HOSP and PUSH banners (from your Torn message subjects, and optionally new chat lines on the war page)
