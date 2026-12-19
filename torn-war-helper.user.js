@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn War Helper
 // @namespace    https://github.com/everwood1220
-// @version      0.2.78
+// @version      0.2.79
 // @description  Ranked war page: adds stats + group from your target sheet and live hospital and travel timers to the enemy list. Optional FF Scouter fair fight estimates.
 // @author       Everwood [62912]
 // @license      MIT
@@ -26,7 +26,7 @@
 // ==/UserScript==
 
 (function(){
-const TWH_VERSION = '0.2.78'; // fallback if GM_info is unavailable
+const TWH_VERSION = '0.2.79'; // fallback if GM_info is unavailable
 const twhVer = () => { try { return (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || TWH_VERSION; } catch(e){ return TWH_VERSION; } };
 'use strict';
 const API = 'https://api.torn.com/v2';
@@ -1570,12 +1570,13 @@ function paintFfs(){
 // ---------- 0.2.6: Attack opens in a new tab (only changes the link target; never clicks for you) ----------
 const ATK = 'a[href*="sid=attack"]';
 function fixAttackLinks(){
-  document.querySelectorAll(ATK).forEach(a => { if(a.target !== '_blank') a.target = '_blank'; if(a.rel !== 'noopener') a.rel = 'noopener'; });
+  document.querySelectorAll(ATK).forEach(a => { atkModernize(a); if(a.target !== '_blank') a.target = '_blank'; if(a.rel !== 'noopener') a.rel = 'noopener'; });
 }
 // Torn's page may handle the click itself and navigate in the same tab; on YOUR click, open the link in a new tab instead.
 document.addEventListener('click', e => {
   if(e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const a = e.target.closest && e.target.closest(ATK); if(!a || !a.closest('[data-twh-row], .faction-war, [class*="factionWar"], [class*="members-list"]')) return;
+  atkModernize(a);   // 0.2.79
   e.preventDefault(); e.stopPropagation(); window.open(a.href, '_blank', 'noopener');
 }, true);
 
@@ -1584,7 +1585,14 @@ document.addEventListener('click', e => {
 // disabled link. For enemy rows we put a normal link to the attack page there instead. It is only a link: nothing is clicked
 // or requested for you, and no extra requests are made. Torn's own nodes are hidden / re-enabled, never removed, so React can
 // still update them. Re-applied on every paint, tick and DOM change.
-const ATK_HREF = id => 'https://www.torn.com/loader.php?sid=attack&user2ID=' + id;
+const ATK_HREF = id => 'https://www.torn.com/page.php?sid=attack&user2ID=' + id;   // 0.2.79: loader.php attack endpoint is retired
+const ATK_OLD = /(^|\/)loader\.php\?(?=[^#]*\bsid=attack\b)/i;
+// 0.2.79: an old loader.php attack link (Torn's or ours from 0.2.78) is pointed at page.php, keeping its user2ID
+function atkModernize(a){
+  const h = a.getAttribute('href') || ''; if(!ATK_OLD.test(h)) return;
+  const m = h.match(/[?&]user2ID=(\d+)/); if(!m) return;
+  a.setAttribute('href', ATK_HREF(m[1]));
+}
 const atkCls = el => (el.getAttribute('class') || '');
 function atkGreyed(el){
   if(el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return true;
@@ -1618,13 +1626,15 @@ function fixGreyAttacks(){
     const links = [...cell.querySelectorAll('a')].filter(a => !a.classList.contains('twh-atk') && (/sid=attack/.test(a.getAttribute('href') || '') || /^attack$/i.test(a.textContent.trim()) || /attack/i.test(atkCls(a))));
     const live = links.find(a => !atkGreyed(a) && /sid=attack/.test(a.getAttribute('href') || ''));
     if(live){   // Torn shows a normal Attack link again: undo our changes
+      atkModernize(live);   // 0.2.79
       if(cell.querySelector('a.twh-atk') || cell.querySelector('.twh-atk-off') || cell.querySelector('a.twh-atk-on') || row.querySelector('a.twh-atk')) atkRestore(row);
       return;
     }
     const greyLink = links.find(atkGreyed);
     if(greyLink){   // Torn kept an <a> but disabled it: re-enable it in place
       cell.querySelectorAll('a.twh-atk').forEach(a => a.remove());
-      if(!/sid=attack&user2ID=\d+/.test(greyLink.getAttribute('href') || '')){
+      atkModernize(greyLink);
+      if(!/page\.php\?sid=attack&user2ID=\d+/.test(greyLink.getAttribute('href') || '')){   // 0.2.79: only page.php counts as a valid attack link
         if(greyLink.dataset.twhAtkHref == null) greyLink.dataset.twhAtkHref = greyLink.getAttribute('href') || '';
         greyLink.setAttribute('href', ATK_HREF(id));
       }
