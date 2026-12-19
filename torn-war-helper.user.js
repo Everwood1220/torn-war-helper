@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn War Helper
 // @namespace    https://github.com/everwood1220
-// @version      0.2.77
+// @version      0.2.78
 // @description  Ranked war page: adds stats + group from your target sheet and live hospital and travel timers to the enemy list. Optional FF Scouter fair fight estimates.
 // @author       Everwood [62912]
 // @license      MIT
@@ -26,7 +26,7 @@
 // ==/UserScript==
 
 (function(){
-const TWH_VERSION = '0.2.77'; // fallback if GM_info is unavailable
+const TWH_VERSION = '0.2.78'; // fallback if GM_info is unavailable
 const twhVer = () => { try { return (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || TWH_VERSION; } catch(e){ return TWH_VERSION; } };
 'use strict';
 const API = 'https://api.torn.com/v2';
@@ -439,6 +439,12 @@ body.twh-ffs.twh-side.twh-normal [data-twh-row="enemy"] > [data-twh-cell="stats"
 .twh-term{display:inline-flex !important;align-items:center;align-self:center;flex:0 0 auto !important;width:auto !important;float:none !important;margin:0 6px;padding:2px 8px;border-radius:4px;font:bold 11px/1.3 Arial,sans-serif;letter-spacing:.5px;white-space:nowrap;color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);vertical-align:middle}
 .twh-term[data-term="win"]{background:#2e9e44;border:1px solid #9be7a9} .twh-term[data-term="loss"]{background:#b3261e;border:1px solid #ff8a80}
 #twh-panel label.twh-cap{justify-content:space-between;white-space:nowrap;margin:5px 0} #twh-panel label.twh-cap input{flex:0 0 90px;width:90px !important;text-align:right;padding:4px 6px}
+/* 0.2.78: Attack stays clickable when Torn greys it out (hospital etc.). twh-atk = our link in place of Torn's grey span; twh-atk-on = Torn's own link re-enabled */
+a.twh-atk,a.twh-atk-on,a.twh-atk *,a.twh-atk-on *{pointer-events:auto !important;cursor:pointer !important;opacity:1 !important;filter:none !important}
+a.twh-atk,a.twh-atk-on{color:var(--twh-atkc,inherit) !important;text-decoration:none !important}
+.twh-atk-txt{color:transparent !important}
+a.twh-atk:hover{text-decoration:underline !important}
+.twh-atk-off{display:none !important}
 `;
 function rowOf(a){
   // the member row: nearest list item, else the nearest ancestor that also holds the status text and stays small
@@ -964,6 +970,7 @@ function paint(){
         document.body.append(m); let w = 0; for(const t of ['Traveling', 'Hospital', 'Abroad', 'Federal']){ m.textContent = t; w = Math.max(w, m.getBoundingClientRect().width); } m.remove();
         document.documentElement.style.setProperty('--twh-stw', Math.ceil(w + 6) + 'px'); } } }catch(e){}
   try{ applySort(); }catch(e){ console.error('[TWH] sort failed', e); }
+  try{ fixGreyAttacks(); }catch(e){ console.error('[TWH] attack fix failed', e); }   // 0.2.78
   tick();
   paintPanel();
 }
@@ -1088,6 +1095,7 @@ document.addEventListener('click', e => {
 }, true);
 let layoutMode = null;
 function tick(){
+  try{ fixGreyAttacks(); }catch(e){}   // 0.2.78
   const t = now();
   document.querySelectorAll('.twh-cd[data-until]').forEach(el => {
     if(el.dataset.kind === 'travel'){   // 0.2.76: travel uses Torn's arrival time; never a hospital count-up or exit beep
@@ -1403,6 +1411,7 @@ function ui(){
     '<div class="twh-sec">Termed War <span class="twh-secsub">(blank max = off)</span></div><label class="twh-row twh-cap">Term outcome <select id="twh-term" style="flex:0 0 110px;width:110px;margin:0;padding:3px"><option value="">Not set</option><option value="win">Termed win</option><option value="loss">Termed loss</option></select></label><label class="twh-row twh-cap">Enemy team max <input id="twh-emax" name="twh-emax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label><label class="twh-row twh-cap">Our team max <input id="twh-omax" name="twh-omax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label><label class="twh-row twh-cap">Our player max <input id="twh-pmax" name="twh-pmax" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" spellcheck="false" style="width:90px"></label>' +
     '<div class="twh-sec">FAQ</div><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What API key do I need?</summary><div style="padding:2px 0 4px 12px;opacity:.9">A Limited Access key from Torn (Settings &gt; API Keys). Paste it at the top and hit Save.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why no sound?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Click the page once after it loads (browsers block sound until you do). Check the alert toggles and volume here, and use ▶ Test.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why no sounds when I switch tabs?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Torn\'s rules don\'t allow alerts from a page you\'re not viewing, so alerts only play while the Torn tab is in front. Missed alerts are not replayed when you come back.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Horn 1 vs Horn 2?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Horn 1 plays when a PUSH call comes in. Horn 2 plays when the push timer hits zero.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">How are faction calls detected?</summary><div style="padding:2px 0 4px 12px;opacity:.9">From your Torn message subjects (STAY IN HOSP / PUSH), checked every few seconds with your API key. Optionally also from new chat lines on the war page.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Max points / pink / red numbers?</summary><div style="padding:2px 0 4px 12px;opacity:.9">For termed wars, set the max points. Scores turn pink when near max and bold red at max.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Wide vs side-by-side?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Those checkboxes switch the layout: Wide shows one big table with more columns; side-by-side keeps the two factions next to each other.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Delete stored data &amp; reset?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Wipes everything this script saved, including your API key. Re-enter your key afterwards.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Where is my API key stored?</summary><div style="padding:2px 0 4px 12px;opacity:.9">In your browser only (Tampermonkey storage). It is sent only to api.torn.com, and to ffscouter.com only if you turn on FF Scouter. Your sheet link, if you set one, is fetched from Google. Nothing is uploaded with the script.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What does the Timer column show?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Timer is the old Hosp column. Enemies in hospital get a red countdown, then a green count-up after they leave (that is what the hospital-exit beep uses). Enemies traveling get a blue countdown with a plane icon, using the arrival time Torn\'s API returns (status.until) \u2014 not an estimate, so business class / airstrip / WLT are already included. Hover the timer for the status text (e.g. Traveling to Mexico). Abroad (already there) shows 0:00; the destination is in Reason (wide layout) or the timer tooltip. First click on Timer sorts shortest hospital time first, then travel times, then anyone with no timer. First click on Reason or Status puts hospital on top, then 0:00, then traveling / abroad; a second click reverses those groups. Jail, federal and other non-travel states sit with the 0:00 group.</div></details>' +
+    '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Attack greyed out while in hospital?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Torn greys out the Attack button on the war page when an enemy is in hospital (or otherwise not attackable). War Helper turns it back into a normal Attack link to that player\'s attack page, in wide, side-by-side and 50/50 layouts. It is only a link: it opens in a new tab when you click it, and nothing is clicked or attacked for you.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What do the Last colors mean?</summary><div style="padding:2px 0 4px 12px;opacity:.9">The Last badge follows Torn\'s colors. Green = Online. Yellow = Idle, or Offline with a last action under 15 minutes. Grey = Offline for 15 minutes or more. If you set Termed win or Termed loss, a blue OK tag also appears next to anyone whose last action was 15+ minutes ago \u2014 they are safe to hit in a termed war. The OK tag is hidden when Term outcome is Not set.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Termed win / termed loss badge?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Under Termed War, pick Termed win or Termed loss and a green TERMED WIN or red TERMED LOSS badge shows on the war page, between the two faction scores. Pick Not set to hide it. It is only a reminder for your faction; it does not change any numbers.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">How do I turn on FF Scouter?</summary><div style="padding:2px 0 4px 12px;opacity:.9">1) Register your Torn API key on <a href="https://ffscouter.com/" target="_blank" rel="noopener">ffscouter.com</a> once (or tick the Data Policy box under FF Scouter and press Register key). 2) Tick \u201cShow FF Scouter fair fight\u201d. 3) Press Check key: it should say \u201cKey registered\u201d. No FF Scouter userscript is needed. New sign-ups can take about 5 minutes before estimates show.</div></details>' +
@@ -1570,6 +1579,81 @@ document.addEventListener('click', e => {
   e.preventDefault(); e.stopPropagation(); window.open(a.href, '_blank', 'noopener');
 }, true);
 
+// ---------- 0.2.78: Attack stays clickable while an enemy is in hospital (or any state where Torn greys it out) ----------
+// Torn's war page turns the Attack link into a grey, non-clickable element (e.g. <span class="t-gray-9">Attack</span>) or a
+// disabled link. For enemy rows we put a normal link to the attack page there instead. It is only a link: nothing is clicked
+// or requested for you, and no extra requests are made. Torn's own nodes are hidden / re-enabled, never removed, so React can
+// still update them. Re-applied on every paint, tick and DOM change.
+const ATK_HREF = id => 'https://www.torn.com/loader.php?sid=attack&user2ID=' + id;
+const atkCls = el => (el.getAttribute('class') || '');
+function atkGreyed(el){
+  if(el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return true;
+  if(el.tagName === 'A'){ const h = el.getAttribute('href'); if(h == null || h === '' || h === '#') return true; }
+  if(/(^|[\s_-])(disabled|t-gray-\d+)([\s_-]|$)/i.test(atkCls(el))) return true;
+  try{ const cs = getComputedStyle(el); if(cs.pointerEvents === 'none') return true; }catch(e){}
+  return false;
+}
+function atkCellOf(row){
+  let cell = row.querySelector('[data-twh-cell="attack"]'); if(cell) return cell;
+  cell = [...row.querySelectorAll('div,span,td')].find(k => /(^|\s)attack(___|\s|$)/i.test(atkCls(k))); if(cell) return cell;
+  const leaf = [...row.querySelectorAll('a,span,button,div')].find(k => k.children.length === 0 && /^attack$/i.test(k.textContent.trim()) && !k.closest('.twh-col'));
+  return leaf ? (leaf.parentElement && leaf.parentElement !== row ? leaf.parentElement : leaf) : null;
+}
+function atkRestore(row){
+  row.querySelectorAll('a.twh-atk').forEach(a => a.remove());
+  row.querySelectorAll('.twh-atk-off,.twh-atk-txt').forEach(e => e.classList.remove('twh-atk-off', 'twh-atk-txt'));
+  row.querySelectorAll('a.twh-atk-on').forEach(a => { a.classList.remove('twh-atk-on');
+    if(a.dataset.twhAtkHref != null){ if(a.dataset.twhAtkHref) a.setAttribute('href', a.dataset.twhAtkHref); else a.removeAttribute('href'); delete a.dataset.twhAtkHref; } });
+}
+function fixGreyAttacks(){
+  if(!onWarPage()){ document.querySelectorAll('a.twh-atk').forEach(a => a.remove()); return; }
+  const rows = [...document.querySelectorAll('[data-twh-row="enemy"][data-twh-id]')];
+  // copy the look of a normal (working) Torn Attack link
+  let sample = null;
+  for(const r of rows){ const a = r.querySelector('a[href*="sid=attack"]:not(.twh-atk):not(.twh-atk-on)'); if(a && !atkGreyed(a)){ sample = a; break; } }
+  if(sample){ const col = getComputedStyle(sample).color; if(col && document.documentElement.style.getPropertyValue('--twh-atkc') !== col) document.documentElement.style.setProperty('--twh-atkc', col); }
+  rows.forEach(row => {
+    const id = +row.dataset.twhId; if(!id) return;
+    const cell = atkCellOf(row); if(!cell) return;
+    const links = [...cell.querySelectorAll('a')].filter(a => !a.classList.contains('twh-atk') && (/sid=attack/.test(a.getAttribute('href') || '') || /^attack$/i.test(a.textContent.trim()) || /attack/i.test(atkCls(a))));
+    const live = links.find(a => !atkGreyed(a) && /sid=attack/.test(a.getAttribute('href') || ''));
+    if(live){   // Torn shows a normal Attack link again: undo our changes
+      if(cell.querySelector('a.twh-atk') || cell.querySelector('.twh-atk-off') || cell.querySelector('a.twh-atk-on') || row.querySelector('a.twh-atk')) atkRestore(row);
+      return;
+    }
+    const greyLink = links.find(atkGreyed);
+    if(greyLink){   // Torn kept an <a> but disabled it: re-enable it in place
+      cell.querySelectorAll('a.twh-atk').forEach(a => a.remove());
+      if(!/sid=attack&user2ID=\d+/.test(greyLink.getAttribute('href') || '')){
+        if(greyLink.dataset.twhAtkHref == null) greyLink.dataset.twhAtkHref = greyLink.getAttribute('href') || '';
+        greyLink.setAttribute('href', ATK_HREF(id));
+      }
+      if(!greyLink.classList.contains('twh-atk-on')) greyLink.classList.add('twh-atk-on');
+      if(greyLink.target !== '_blank') greyLink.target = '_blank'; if(greyLink.rel !== 'noopener') greyLink.rel = 'noopener';
+      return;
+    }
+    // Torn replaced the link with a grey non-link (span / button / plain text)
+    let ours = cell.querySelector('a.twh-atk');
+    let grey = [...cell.querySelectorAll('span,button,div,a')].filter(e => !e.classList.contains('twh-atk') && !e.querySelector('a.twh-atk') && /^attack$/i.test(e.textContent.trim()) && !e.querySelector('span,button,div,a'));
+    if(!grey.length && cell !== row && /^attack$/i.test(cell.textContent.trim()) && !cell.querySelector('a:not(.twh-atk)')) grey = [cell];   // the cell itself is the grey "Attack" text
+    if(!grey.length){
+      if(ours || cell.querySelector('.twh-atk-off')) atkRestore(row);
+      return;
+    }
+    // hide Torn's grey element; if that element is the cell, hide only its text (our link goes inside it)
+    grey.forEach(e => { const c = e === cell && !cell.parentElement.matches('[data-twh-cell="attack"]') ? 'twh-atk-txt' : 'twh-atk-off'; if(!e.classList.contains(c)) e.classList.add(c); });
+    if(!ours){
+      ours = document.createElement('a'); ours.className = (sample ? atkCls(sample) + ' ' : '') + 'twh-atk';
+      ours.textContent = 'Attack'; ours.title = 'Open the attack page (Torn War Helper keeps Attack clickable while they are in hospital)';
+      if(grey[0] === cell) cell.appendChild(ours);
+      else if(grey[0].tagName === 'A' || grey[0].tagName === 'BUTTON') grey[0].insertAdjacentElement('afterend', ours);
+      else grey[0].parentElement.appendChild(ours);
+    } else if(sample && atkCls(ours) !== atkCls(sample) + ' twh-atk') ours.className = atkCls(sample) + ' twh-atk';
+    const href = ATK_HREF(id); if(ours.getAttribute('href') !== href) ours.setAttribute('href', href);
+    if(ours.target !== '_blank') ours.target = '_blank'; if(ours.rel !== 'noopener') ours.rel = 'noopener';
+  });
+}
+
 // ---------- 0.2.7: player names open in a new tab, and clicking a player (or their Attack) refreshes them via the API ----------
 const PROF = 'a[href*="profiles.php?XID="]';
 const inWar = a => !!a.closest('[data-twh-row], .faction-war, [class*="factionWar"], [class*="members-list"]');
@@ -1615,21 +1699,21 @@ document.addEventListener('auxclick', onPlayerOpen, true);
 
 // ---------- start ----------
 let pending = false;
-const ours = n => n.nodeType === 1 ? n.closest && n.closest('.twh-tag,.twh-cd,.twh-col,#twh-panel,#twh-call,.twh-term') : n.parentElement && n.parentElement.closest('.twh-tag,.twh-cd,.twh-col,#twh-panel,#twh-call,.twh-term');
-const mo = new MutationObserver(list => { if(pending || list.every(m => ours(m.target))) return; pending = true; requestAnimationFrame(() => { pending = false; paint(); fixAttackLinks(); fixProfileLinks(); }); });
+const ours = n => n.nodeType === 1 ? n.closest && n.closest('.twh-tag,.twh-cd,.twh-col,#twh-panel,#twh-call,.twh-term,a.twh-atk') : n.parentElement && n.parentElement.closest('.twh-tag,.twh-cd,.twh-col,#twh-panel,#twh-call,.twh-term');
+const mo = new MutationObserver(list => { if(pending || list.every(m => ours(m.target))) return; pending = true; requestAnimationFrame(() => { pending = false; paint(); fixAttackLinks(); fixProfileLinks(); fixGreyAttacks(); }); });
 function start(){
   document.addEventListener('visibilitychange', syncTabState);
   window.addEventListener('focus', syncTabState);
   window.addEventListener('blur', syncTabState);
   syncTabState();
   try{ ui(); }catch(e){ console.error('[TWH] ui failed', e); }
-  mo.observe(document.body, {childList: true, subtree: true});
+  mo.observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'href', 'disabled', 'aria-disabled', 'style']});   // 0.2.78: also see Torn greying / restoring Attack
   setInterval(tick, 1000);
   setInterval(schedule, 2000);
   setInterval(scheduleCalls, 250); setInterval(paintCall, 1000); setInterval(checkTimerAlerts, 1000); setInterval(scheduleMe, 2000); setInterval(ffsSchedule, 2000);
   chatMo.observe(document.body, {childList: true, subtree: true, characterData: false});
   window.addEventListener('hashchange', () => { schedule(); paint(); });
-  schedule(); paint(); fixAttackLinks(); fixProfileLinks();
+  schedule(); paint(); fixAttackLinks(); fixProfileLinks(); fixGreyAttacks();
 }
 // Show the gear as early as possible, even if the body isn't ready yet
 function boot(){
