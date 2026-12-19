@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn War Helper
 // @namespace    https://github.com/everwood1220
-// @version      0.2.79
+// @version      0.2.80
 // @description  Ranked war page: adds stats + group from your target sheet and live hospital and travel timers to the enemy list. Optional FF Scouter fair fight estimates.
 // @author       Everwood [62912]
 // @license      MIT
@@ -26,7 +26,7 @@
 // ==/UserScript==
 
 (function(){
-const TWH_VERSION = '0.2.79'; // fallback if GM_info is unavailable
+const TWH_VERSION = '0.2.80'; // fallback if GM_info is unavailable
 const twhVer = () => { try { return (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || TWH_VERSION; } catch(e){ return TWH_VERSION; } };
 'use strict';
 const API = 'https://api.torn.com/v2';
@@ -599,6 +599,7 @@ function syncTabState(){
     hospBeepCatchup = true;
     try{ checkTimerAlerts(); }catch(e){}
     try{ paintCall(); }catch(e){}
+    try{ chatBaseline(); }catch(e){}   // 0.2.80: calls that arrived while this tab was in the background are history now
     tabActiveSince = now();
     tabMute = false;
     tabWasActive = true;
@@ -619,6 +620,7 @@ function playBeep(){
   if(!alertsAllowed()) return;
   try{ window.twhBeepCount = (window.twhBeepCount || 0) + 1; }catch(e){}
   const t0 = Date.now(); if(t0 - lastBeep < 400) return; lastBeep = t0;   // several leaving at once = one beep
+  { const r = alertRegRead(), e = r['beep']; if(e && t0 - (e.at || 0) < 1500) return; r['beep'] = {n: 1, at: t0, by: alertTab}; alertRegWrite(r); }   // 0.2.80: one beep across all tabs
   try{
     twhAudio = twhAudio || new (window.AudioContext || window.webkitAudioContext)();
     if(twhAudio.state === 'suspended') twhAudio.resume();
@@ -1116,6 +1118,55 @@ function tick(){
   });
 }
 
+// ---------- 0.2.80: shared alert registry - every alert plays at most once, in one tab and across all open tabs ----------
+// Kept in Tampermonkey storage (shared by all tabs) and mirrored to localStorage. Each entry: {n: count handled, at: ms, by: claim token}.
+const ALERT_REG = 'alertReg', ALERT_TTL = 24 * 3600e3, ALERT_MAX = 500;
+const alertTab = Math.random().toString(36).slice(2) + Date.now().toString(36);
+function alertRegRead(){
+  let a = get(ALERT_REG, null), b = null;
+  try{ b = JSON.parse(localStorage.getItem('twh_' + ALERT_REG) || 'null'); }catch(e){}
+  const out = {};
+  for(const src of [a, b]) if(src && typeof src === 'object') for(const k of Object.keys(src)){
+    const v = src[k]; if(!v || typeof v !== 'object') continue;
+    const o = out[k];
+    out[k] = !o ? Object.assign({}, v) : ((v.n || 0) > (o.n || 0) || ((v.n || 0) === (o.n || 0) && (v.at || 0) > (o.at || 0)) ? Object.assign({}, v) : o);
+  }
+  return out;
+}
+function alertRegWrite(r){
+  const cut = Date.now() - ALERT_TTL;
+  const keys = Object.keys(r).filter(k => r[k] && (r[k].at || 0) >= cut).sort((x, y) => (r[y].at || 0) - (r[x].at || 0)).slice(0, ALERT_MAX);
+  const out = {}; keys.forEach(k => out[k] = r[k]);
+  set(ALERT_REG, out);
+  try{ localStorage.setItem('twh_' + ALERT_REG, JSON.stringify(out)); }catch(e){}
+}
+const alertNorm = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+// true if this tab may play alert `id` (occurrence number `n`, default 1). Marks it handled BEFORE playing.
+function alertClaim(id, n){
+  n = n || 1;
+  const r = alertRegRead(), e = r[id];
+  if(e && (e.n || 0) >= n) return false;
+  const tok = alertTab + ':' + Math.random().toString(36).slice(2);
+  r[id] = {n, at: Date.now(), by: tok}; alertRegWrite(r);
+  const back = alertRegRead()[id];
+  return !!(back && back.by === tok);   // another tab wrote after us: it plays, we don't
+}
+function alertMark(id, n){   // handled without playing (history, missed while in the background, played by another source)
+  n = n || 1;
+  const r = alertRegRead(), e = r[id];
+  if(e && (e.n || 0) >= n) return;
+  r[id] = {n, at: Date.now(), by: 'mark'}; alertRegWrite(r);
+}
+const alertDone = (id, n) => { const e = alertRegRead()[id]; return !!e && (e.n || 0) >= (n || 1); };
+const withAlertLock = fn => { try{ if(navigator.locks && navigator.locks.request){ navigator.locks.request('twh-alerts', fn).catch(() => {}); return; } }catch(e){} fn(); };
+// same call seen from chat and from a message subject within 3 minutes = one alert
+const XSRC_WIN = 180e3;
+function alertOtherSrc(sig, src){
+  const e = alertRegRead()['x|' + sig];
+  return !!e && e.src && e.src !== src && Date.now() - (e.at || 0) < XSRC_WIN;
+}
+function alertNoteSrc(sig, src){ const r = alertRegRead(); r['x|' + sig] = {n: 1, at: Date.now(), src, by: alertTab}; alertRegWrite(r); }
+
 // ---------- 0.2.40: faction calls (STAY IN HOSP / PUSH) - sounds + banner ----------
 // Source 1 (same as Target Tracker): subjects of your newest Torn messages via API v2 user/messages (Limited Access key). Nothing is opened or marked read.
 // Source 2: new lines that appear in Torn's chat on this page (read only). Only lines added after the page loaded count.
@@ -1216,8 +1267,8 @@ function runAlerts(st, until, a, b){
   if(st.until !== until){ st.until = until; st.f1 = st.f2 = false; const left0 = until - now(); if(left0 <= alertAt(b)) st.f1 = st.f2 = left0 <= 0; else if(left0 <= alertAt(a)) st.f1 = false; }
   const left = until - now(); if(left <= 0) return;
   const a1 = alertAt(a), a2 = alertAt(b);
-  if(left <= a2 && !st.f2){ st.f2 = true; if(a1 >= a2) st.f1 = true; if(alertsAllowed()) alertPlay(b); }
-  else if(left <= a1 && !st.f1){ st.f1 = true; if(alertsAllowed()) alertPlay(a); }
+  if(left <= a2 && !st.f2){ st.f2 = true; if(a1 >= a2) st.f1 = true; if(alertsAllowed() && alertClaim('t|' + b + '|' + until)) alertPlay(b); }   // 0.2.80: once across tabs
+  else if(left <= a1 && !st.f1){ st.f1 = true; if(alertsAllowed() && alertClaim('t|' + a + '|' + until)) alertPlay(a); }
 }
 const pushAl = {until: 0}, hospAl = {until: 0};
 const me = {until: 0, state: '', next: 0, note: ''};
@@ -1254,11 +1305,15 @@ function setCall(c, silent){
   if(c.kind === 'push' && c.at <= now()) c.goFired = true;
   c.dismissed = get('callDismissed', '') === key + (c.goFired ? ':go' : '');   // 0.2.70: closed with \u00d7 stays closed (also after reload)
   const stale = !c.sent || c.sent < tabActiveSince;
-  if(!silent && call.played !== key && alertsAllowed() && !stale){
+  // 0.2.80: shared registry decides, so the same call never sounds twice (re-render, reload, other tab, chat + message)
+  const aid = c.aid || ('call|' + key), sig = c.kind + (c.kind === 'push' ? (c.t ? '|' + c.t.h + ':' + c.t.m : '|now') : ''), src = c.src || '';   // chat lines carry sender/time text, so match calls by kind + push time
+  const fresh = !alertDone(aid, c.an) && !alertOtherSrc(sig, src);
+  if(!silent && fresh && alertsAllowed() && !stale){
     call.played = key; set('callPlayed', key);
-    callSound(c.kind);   // 0.2.62: PUSH call sound (Horn 1) on arrival for timed pushes too, not only push-now
-  } else if(call.played !== key){
-    call.played = key; set('callPlayed', key);
+    if(alertClaim(aid, c.an)){ alertNoteSrc(sig, src); callSound(c.kind); }   // 0.2.62: PUSH call sound (Horn 1) on arrival for timed pushes too
+  } else {
+    if(call.played !== key){ call.played = key; set('callPlayed', key); }
+    if(!silent && fresh && stale) alertMark(aid, c.an);   // old call: never sound. Unfocused tab leaves it for the tab in front
   }
   paintCall();
 }
@@ -1276,7 +1331,9 @@ function callFromMessages(msgs, first){
     if(c.kind === 'push' && !c.t) continue;   // messages: like the tracker, a push needs a time
     const sent = +x.timestamp || 0;
     if(now() - sent > 24 * 3600) return;
-    setCall({kind: c.kind, t: c.t, text: x.topic, from: msgFrom(x), sent, src: 'message'}, first || call.played === c.kind + ':' + sent + ':' + x.topic);
+    const mc = {kind: c.kind, t: c.t, text: x.topic, from: msgFrom(x), sent, src: 'message', aid: 'msg|' + (x.id || x.ID || sent) + '|' + c.kind + '|' + alertNorm(x.topic)};
+    if(first) alertMark(mc.aid);   // 0.2.80: messages already there when the page opened never sound
+    setCall(mc, first || call.played === c.kind + ':' + sent + ':' + x.topic);
     return;
   }
 }
@@ -1296,24 +1353,79 @@ function scheduleCalls(){
 }
 // chat: Torn's chat lives in #chatRoot (class names change); read text of message nodes added after load
 const CHAT_ROOT = '#chatRoot,[id^="chatRoot"],[class*="chat-app"],[class*="chatApp"]';
-const chatLoadedAt = Date.now(), chatSeen = new WeakSet();
-function scanChatNode(n){
-  if(!callOn('callChat') || Date.now() - chatLoadedAt < 4000) return;   // ignore history drawn while the page opens
-  const el = n.nodeType === 1 ? n : n.parentElement; if(!el || chatSeen.has(el)) return;
-  if(!el.closest(CHAT_ROOT) || el.closest('textarea,input,#twh-call')) return;
-  chatSeen.add(el);
-  if(!tabActive()) return;   // 0.2.68: mark seen, don't classify lines added while the tab is in the background
-  const txt = (el.textContent || '').trim(); if(!txt || txt.length > 300) return;
-  const c = classifyCall(txt, true); if(!c) return;
-  const box = el.closest('[class*="chat-box"],[class*="chatBox"],[class*="channel"]'), title = box ? (box.querySelector('[class*="title"],[class*="name"]') || {}).textContent || '' : '';
-  setCall({kind: c.kind, t: c.t, text: txt, from: 'chat' + (title ? ' (' + title.trim().slice(0, 30) + ')' : ''), sent: Math.floor(now()), src: 'chat'}, false);
+const chatSeen = new WeakSet();
+// 0.2.80: a chat call is identified by its content (kind + text), not by the DOM node or the time we noticed it.
+// Occurrences are counted: a re-render / reconnect that redraws the same message keeps the count, a genuinely new
+// identical message raises it. Counts already handled are kept in the shared registry, so reloads and other tabs agree.
+const chatRootsKnown = new WeakSet();
+let chatQuietUntil = Date.now() + 6000, chatQuietTimer = 0, chatScanTimer = 0;
+const chatMsgText = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
+function chatCallLeaves(root){
+  // smallest elements whose text is a call (a wrapper with the same text as its only child is not counted twice)
+  const out = [];
+  root.querySelectorAll('*').forEach(el => {
+    if(el.closest('textarea,input,#twh-call')) return;
+    const txt = chatMsgText(el); if(!txt || txt.length > 300) return;
+    if([...el.children].some(ch => chatMsgText(ch) === txt)) return;
+    const c = classifyCall(txt, true); if(!c) return;
+    if([...el.querySelectorAll('*')].some(ch => { const t = chatMsgText(ch); return t && t !== txt && t.length <= 300 && classifyCall(t, true); })) return;   // "Leader: PUSH" wrapper around a "PUSH" text node element: count the message once
+    out.push({el, txt, c});
+  });
+  return out;
 }
-const chatMo = new MutationObserver(list => { for(const m of list) m.addedNodes.forEach(scanChatNode); });
+function chatCounts(){
+  const counts = {};
+  document.querySelectorAll(CHAT_ROOT).forEach(root => chatCallLeaves(root).forEach(x => { const fp = 'chat|' + x.c.kind + '|' + alertNorm(x.txt); counts[fp] = (counts[fp] || 0) + 1; }));
+  return counts;
+}
+function chatBaseline(){   // everything in the chat right now is history
+  const counts = chatCounts(), r = alertRegRead(); let ch = false;
+  Object.keys(counts).forEach(fp => { const e = r[fp]; if(!e || (e.n || 0) < counts[fp]){ r[fp] = {n: counts[fp], at: Date.now(), by: 'base'}; ch = true; } });
+  if(ch) alertRegWrite(r);
+}
+function chatQuiet(ms){   // history being drawn (page open, chat re-mounted): mark as history, no sound
+  chatQuietUntil = Math.max(chatQuietUntil, Date.now() + ms);
+  chatBaseline();
+  clearTimeout(chatQuietTimer); chatQuietTimer = setTimeout(() => { if(Date.now() >= chatQuietUntil) chatBaseline(); }, ms + 50);
+}
+function chatNoteRoots(){
+  let fresh = false;
+  document.querySelectorAll(CHAT_ROOT).forEach(r => { if(!chatRootsKnown.has(r)){ chatRootsKnown.add(r); fresh = true; } });
+  if(fresh) chatQuiet(4000);
+  return fresh;
+}
+function chatCheck(){
+  chatScanTimer = 0;
+  if(!callOn('callChat')) return;
+  chatNoteRoots();
+  if(Date.now() < chatQuietUntil){ chatBaseline(); return; }
+  const counts = chatCounts();
+  Object.keys(counts).forEach(fp => {
+    const n = counts[fp];
+    if(alertDone(fp, n)) return;
+    const parts = fp.split('|'), kind = parts[1];
+    // find the newest leaf for this fingerprint to build the call
+    let leaf = null;
+    document.querySelectorAll(CHAT_ROOT).forEach(root => chatCallLeaves(root).forEach(x => { if('chat|' + x.c.kind + '|' + alertNorm(x.txt) === fp) leaf = x; }));
+    if(!leaf) return;
+    if(!tabActive()) return;   // 0.2.68: no sound from a background tab; it is marked as history when this tab comes back (or handled by the tab in front)
+    const box = leaf.el.closest('[class*="chat-box"],[class*="chatBox"],[class*="channel"]'), title = box ? (box.querySelector('[class*="title"],[class*="name"]') || {}).textContent || '' : '';
+    setCall({kind, t: leaf.c.t, text: leaf.txt, from: 'chat' + (title ? ' (' + title.trim().slice(0, 30) + ')' : ''), sent: Math.floor(now()), src: 'chat', aid: fp, an: n}, false);
+  });
+}
+const chatCheckSoon = () => { if(!chatScanTimer) chatScanTimer = setTimeout(chatCheck, 150); };
+function scanChatNode(n){
+  const el = n.nodeType === 1 ? n : n.parentElement; if(!el) return;
+  if(el.matches && (el.matches(CHAT_ROOT) || el.querySelector(CHAT_ROOT))){ chatNoteRoots(); }
+  if(!el.closest(CHAT_ROOT) && !(el.querySelector && el.querySelector(CHAT_ROOT))) return;
+  chatCheckSoon();
+}
+const chatMo = new MutationObserver(list => { for(const m of list){ m.addedNodes.forEach(scanChatNode); if(m.removedNodes.length && m.target.nodeType === 1 && m.target.closest && m.target.closest(CHAT_ROOT)) chatCheckSoon(); } });
 // banner
 function paintCall(){
   let el = document.getElementById('twh-call');
   const c = call.cur, t = now();
-  if(c && c.kind === 'push' && !c.goFired && c.at <= t){ c.goFired = true; c.dismissed = get('callDismissed', '') === c.key + ':go'; if(call.played !== c.key + ':go'){ call.played = c.key + ':go'; set('callPlayed', call.played); if(alertsAllowed()){ if(callOn('callHornOn')) hornSound(); else callSound('push'); } } }
+  if(c && c.kind === 'push' && !c.goFired && c.at <= t){ c.goFired = true; c.dismissed = get('callDismissed', '') === c.key + ':go'; if(call.played !== c.key + ':go'){ call.played = c.key + ':go'; set('callPlayed', call.played); const gid = 'go|' + c.kind + '|' + alertNorm(c.text) + '|' + c.at; if(alertsAllowed() && alertClaim(gid)){ if(callOn('callHornOn')) hornSound(); else callSound('push'); } } }   // 0.2.80: push-time horn once across tabs }
   const age = c ? (c.kind === 'push' ? t - c.at : t - c.sent) : 0;
   const show = c && callOn('callBanner') && !c.dismissed && (c.kind === 'stay' ? age <= STAY_SHOW : age <= GO_SHOW);
   if(!show){ if(el) el.style.display = 'none'; return; }
@@ -1412,6 +1524,7 @@ function ui(){
     '<div class="twh-sec">FAQ</div><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What API key do I need?</summary><div style="padding:2px 0 4px 12px;opacity:.9">A Limited Access key from Torn (Settings &gt; API Keys). Paste it at the top and hit Save.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why no sound?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Click the page once after it loads (browsers block sound until you do). Check the alert toggles and volume here, and use ▶ Test.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why no sounds when I switch tabs?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Torn\'s rules don\'t allow alerts from a page you\'re not viewing, so alerts only play while the Torn tab is in front. Missed alerts are not replayed when you come back.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Horn 1 vs Horn 2?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Horn 1 plays when a PUSH call comes in. Horn 2 plays when the push timer hits zero.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">How are faction calls detected?</summary><div style="padding:2px 0 4px 12px;opacity:.9">From your Torn message subjects (STAY IN HOSP / PUSH), checked every few seconds with your API key. Optionally also from new chat lines on the war page.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Max points / pink / red numbers?</summary><div style="padding:2px 0 4px 12px;opacity:.9">For termed wars, set the max points. Scores turn pink when near max and bold red at max.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Wide vs side-by-side?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Those checkboxes switch the layout: Wide shows one big table with more columns; side-by-side keeps the two factions next to each other.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Delete stored data &amp; reset?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Wipes everything this script saved, including your API key. Re-enter your key afterwards.</div></details><details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Where is my API key stored?</summary><div style="padding:2px 0 4px 12px;opacity:.9">In your browser only (Tampermonkey storage). It is sent only to api.torn.com, and to ffscouter.com only if you turn on FF Scouter. Your sheet link, if you set one, is fetched from Google. Nothing is uploaded with the script.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What does the Timer column show?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Timer is the old Hosp column. Enemies in hospital get a red countdown, then a green count-up after they leave (that is what the hospital-exit beep uses). Enemies traveling get a blue countdown with a plane icon, using the arrival time Torn\'s API returns (status.until) \u2014 not an estimate, so business class / airstrip / WLT are already included. Hover the timer for the status text (e.g. Traveling to Mexico). Abroad (already there) shows 0:00; the destination is in Reason (wide layout) or the timer tooltip. First click on Timer sorts shortest hospital time first, then travel times, then anyone with no timer. First click on Reason or Status puts hospital on top, then 0:00, then traveling / abroad; a second click reverses those groups. Jail, federal and other non-travel states sit with the 0:00 group.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Attack greyed out while in hospital?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Torn greys out the Attack button on the war page when an enemy is in hospital (or otherwise not attackable). War Helper turns it back into a normal Attack link to that player\'s attack page, in wide, side-by-side and 50/50 layouts. It is only a link: it opens in a new tab when you click it, and nothing is clicked or attacked for you.</div></details>' +
+    '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Why did the horn play more than once?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Each call now plays only once, even with several Torn tabs open. War Helper remembers which chat and message calls already played (for 24 hours, shared by all tabs), so the same chat line redrawn by Torn, a reload, or a second tab does not play it again. Chat history already there when the page opens or the chat reconnects never plays. A genuinely new call still plays once. Settings Test buttons are not affected.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">What do the Last colors mean?</summary><div style="padding:2px 0 4px 12px;opacity:.9">The Last badge follows Torn\'s colors. Green = Online. Yellow = Idle, or Offline with a last action under 15 minutes. Grey = Offline for 15 minutes or more. If you set Termed win or Termed loss, a blue OK tag also appears next to anyone whose last action was 15+ minutes ago \u2014 they are safe to hit in a termed war. The OK tag is hidden when Term outcome is Not set.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">Termed win / termed loss badge?</summary><div style="padding:2px 0 4px 12px;opacity:.9">Under Termed War, pick Termed win or Termed loss and a green TERMED WIN or red TERMED LOSS badge shows on the war page, between the two faction scores. Pick Not set to hide it. It is only a reminder for your faction; it does not change any numbers.</div></details>' +
     '<details style="margin:2px 0"><summary style="cursor:pointer;font-weight:bold">How do I turn on FF Scouter?</summary><div style="padding:2px 0 4px 12px;opacity:.9">1) Register your Torn API key on <a href="https://ffscouter.com/" target="_blank" rel="noopener">ffscouter.com</a> once (or tick the Data Policy box under FF Scouter and press Register key). 2) Tick \u201cShow FF Scouter fair fight\u201d. 3) Press Check key: it should say \u201cKey registered\u201d. No FF Scouter userscript is needed. New sign-ups can take about 5 minutes before estimates show.</div></details>' +
@@ -1722,6 +1835,7 @@ function start(){
   setInterval(schedule, 2000);
   setInterval(scheduleCalls, 250); setInterval(paintCall, 1000); setInterval(checkTimerAlerts, 1000); setInterval(scheduleMe, 2000); setInterval(ffsSchedule, 2000);
   chatMo.observe(document.body, {childList: true, subtree: true, characterData: false});
+  chatNoteRoots(); setInterval(() => { if(chatNoteRoots()) return; if(Date.now() < chatQuietUntil) chatBaseline(); }, 1000);   // 0.2.80
   window.addEventListener('hashchange', () => { schedule(); paint(); });
   schedule(); paint(); fixAttackLinks(); fixProfileLinks(); fixGreyAttacks();
 }
